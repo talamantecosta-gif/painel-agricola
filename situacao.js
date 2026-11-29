@@ -194,12 +194,9 @@
     const lista = tr.length > 1 ? `${tr.slice(0, -1).join(', ')} e ${tr[tr.length - 1]}` : tr[0];
     return `${tr.length > 1 ? 'Trajetos' : 'Trajeto da'} ${lista} ${tr.length > 1 ? 'serão avaliados' : 'será avaliado'} no turno ${PT[t].prox}.`;
   };
-  const textoParcial = (L, o) => [
-    `Atualização das Frentes de Colheita - TURNO ${o.t} (${hTxt(o.de)} às ${hTxt(o.ate)}) 🚜🎋`, '',
-    ...L.map(x => (x.tipo === 'ok' ? `🚜${x.nome}: Em colheita` : `${x.tipo === 'chuva' ? '🌧️' : '⛔'}${x.nome}: ${x.tipo === 'chuva' ? x.reg : x.mot} - ${x.aval}`)),
-    ...(o.nota ? ['', o.nota] : []),
-  ].join('\n');
-  const cartaoParcial = (L, o, dia) => `<div class="sp-card" id="spCard">
+  // estilo do cartão vai junto com ele: a imagem sai certa mesmo se o situacao.css estiver em cache
+  const SP_CSS = `.sp-tmp { position: fixed; left: -10000px; top: 0; } .sp-card { width: 400px; max-width: 100%; background: #fff; border-radius: 14px; overflow: hidden; color: #0F2A1A; font-size: 12.5px; line-height: 1.35; box-shadow: 0 10px 28px -18px rgba(20,83,45,.5); } .sp-tmp .sp-card { box-shadow: none; } .sp-hd { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: linear-gradient(100deg, #14532D, #15803D); color: #fff; } .sp-logo { flex: none; width: 32px; height: 32px; border-radius: 8px; background: #fff; display: grid; place-items: center; } .sp-tt { flex: 1; min-width: 0; } .sp-tt b { display: block; font-size: 14px; line-height: 1.2; } .sp-tt small, .sp-dt small { display: block; font-size: 11px; opacity: .88; } .sp-dt { text-align: right; flex: none; } .sp-dt b { display: block; font-size: 16px; } .sp-res { display: flex; gap: 8px; padding: 10px 14px 4px; } .sp-res span { flex: 1; padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; } .sp-res b { font-size: 17px; margin-right: 3px; } .sp-res .ok { background: #F0FDF4; color: #15803D; } .sp-res .ch { background: #EFF6FF; color: #1D4ED8; } .sp-lista { padding: 4px 14px 6px; } .sp-l { display: grid; grid-template-columns: 22px 92px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 6px 0; border-bottom: 1px dashed #E3EBE1; } .sp-l:last-child { border-bottom: 0; } .sp-l > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp-ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; } .sp-ic::after { content: ""; display: block; } .sp-l.ok .sp-ic { background: #DCFCE7; } .sp-l.ok .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #16A34A; } .sp-l.chuva .sp-ic { background: #DBEAFE; } .sp-l.chuva .sp-ic::after { width: 9px; height: 9px; margin-top: 2px; border-radius: 50% 0 50% 50%; background: #2563EB; transform: rotate(-45deg); } .sp-l.parada .sp-ic { background: #FEE2E2; } .sp-l.parada .sp-ic::after { width: 9px; height: 9px; border-radius: 2px; background: #DC2626; } .sp-st { color: #475569; } .sp-l.ok .sp-st { color: #15803D; font-weight: 700; } .sp-l.chuva .sp-st { color: #2563EB; font-weight: 700; } .sp-l.parada .sp-st { color: #B91C1C; font-weight: 700; } .sp-av { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11.5px; font-weight: 700; white-space: nowrap; } .sp-nota { margin: 4px 14px 10px; padding: 8px 10px; border-radius: 9px; background: #F8FAF7; border: 1px solid #E3EBE1; font-size: 12px; color: #334155; } .sp-ft { padding: 7px 14px 9px; border-top: 1px solid #E3EBE1; font-size: 10.5px; color: #64748B; }`;
+  const cartaoParcial = (L, o, dia) => `<div class="sp-card" id="spCard"><style>${SP_CSS}</style>
       <div class="sp-hd"><span class="sp-logo"><img src="logo-icon.png" alt="" width="22" height="23"></span>
         <div class="sp-tt"><b>Parcial de chuva · frentes de colheita</b><small>Turno ${o.t} · ${hTxt(o.de)} às ${hTxt(o.ate)}</small></div>
         <div class="sp-dt"><b>${dmy(dia)}</b><small>${SEM[dia.getDay()].replace('-feira', '')}</small></div></div>
@@ -225,11 +222,6 @@
       catch (e2) { toast('Não foi possível gerar a imagem: ' + esc(e2.message || e2), 5000); }
     }
   };
-  const copiarTxt = async t => {
-    try { await navigator.clipboard.writeText(t); }
-    catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
-    toast('<i class="fa-solid fa-circle-check"></i> Texto copiado · cole no grupo do WhatsApp', 4000);
-  };
   const enviarParcial = () => {
     const M = momentos(); if (!M.length) return;
     const n = new Date(), d = calc(M[0].foto, n, ymd(n)); if (!d) return; // chuva de hoje (00h até agora)
@@ -237,26 +229,17 @@
     const o = { t, de: '00:00', ate: hhmm(n), nota: notaPadrao(L, t) };
     const dia = new Date(n.getFullYear(), n.getMonth(), n.getDate());
     Painel.modal('Enviar parcial de chuva', `
+      <style>.sp-form{display:grid;gap:6px;margin-bottom:6px}.sp-form label{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--muted)}.sp-form input{height:34px;padding:0 8px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:13px;color:var(--ink);background:#fff}.sp-prev{display:flex;justify-content:center;padding:12px;margin-top:8px;border-radius:12px;background:#EEF2EC}.sp-tmp{position:fixed;left:-10000px;top:0}</style>
       <div class="sp-form">
-        <label>Turno<select id="spT">${['A', 'B', 'C'].map(x => `<option${x === t ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
-        <label>De<input id="spDe" type="time" value="${o.de}"></label>
-        <label>Até<input id="spAte" type="time" value="${o.ate}"></label>
         <label class="sp-full">Observação (opcional)<input id="spNota" value="${esc(o.nota)}" placeholder="ex.: Trajetos F3 e F37 serão avaliados no turno A."></label>
       </div>
-      <p class="hint">Chuva acumulada de hoje, das 00h até agora · dados da última planilha sincronizada${d.em ? ` (salva às ${hhmm(d.em)})` : ''}.</p>
+      <p class="hint">Turno ${t} (automático pelo horário) · chuva acumulada de hoje, das 00h até agora · dados da última planilha sincronizada${d.em ? ` (salva às ${hhmm(d.em)})` : ''}.</p>
       <div class="sp-prev" id="spPrev">${cartaoParcial(L, o, dia)}</div>`,
     [
-      { html: '<i class="fa-brands fa-whatsapp"></i> Copiar texto', onClick: () => copiarTxt(textoParcial(L, o)) },
       { html: '<i class="fa-solid fa-download"></i> Baixar imagem', onClick: async () => { try { baixar(await pngDe(cartaoParcial(L, o, dia)), `parcial-chuva-${ymd(n)}-${o.ate.replace(':', 'h')}.png`); } catch (e) { toast('Não foi possível gerar a imagem: ' + esc(e.message || e), 5000); } } },
       { html: '<i class="fa-regular fa-copy"></i> Copiar imagem', primary: true, onClick: () => copiarPng(pngDe(cartaoParcial(L, o, dia)), `parcial-chuva-${ymd(n)}-${o.ate.replace(':', 'h')}.png`) },
     ]);
-    const atualiza = () => {
-      const tt = $('#spT').value;
-      if (tt !== o.t && $('#spNota').value === notaPadrao(L, o.t)) $('#spNota').value = notaPadrao(L, tt);
-      o.t = tt; o.de = $('#spDe').value || o.de; o.ate = $('#spAte').value || o.ate; o.nota = $('#spNota').value.trim();
-      $('#spPrev').innerHTML = cartaoParcial(L, o, dia);
-    };
-    ['#spT', '#spDe', '#spAte', '#spNota'].forEach(q => $(q).addEventListener('input', atualiza));
+    $('#spNota').addEventListener('input', () => { o.nota = $('#spNota').value.trim(); $('#spPrev').innerHTML = cartaoParcial(L, o, dia); });
   };
 
   /* ---------- seletor de data · turno ---------- */
