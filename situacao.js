@@ -168,6 +168,97 @@
   };
   const baixarPng = async () => { const d = atual(); if (!d) return; try { baixar(await gerarPng(), nomeArq(d)); } catch (e) { toast('Não foi possível gerar a imagem: ' + esc(e.message || e), 5000); } };
 
+
+  /* ---------- parcial de chuva (resumo rápido para o grupo) ---------- */
+  // turnos reais da operação (diferentes do turno de moagem): A 07h–15h, B 15h–23h, C 23h–07h.
+  // A parcial é sempre a chuva acumulada do dia: das 00h até o momento do clique.
+  const PT = { A: { prox: 'B' }, B: { prox: 'C' }, C: { prox: 'A' } };
+  const turnoAgora = n => { const h = n.getHours(); return h >= 7 && h < 15 ? 'A' : h >= 15 && h < 23 ? 'B' : 'C'; };
+  const hTxt = t => { const [h, m] = String(t || '').split(':'); return h == null ? '' : `${pad(+h)}h${+m ? pad(+m) + 'm' : ''}`; };  // 05h30m / 09h
+  const hAval = t => { const [h, m] = String(t || '').split(':'); return +m ? `${pad(+h)}:${pad(+m)}h` : `${pad(+h)}h`; };      // 08:30h / 09h
+  const fCod = n => `F${pad(n)}`;
+  const linhasParcial = d => {
+    const cont = {}; d.rows.forEach(r => { cont[r.n] = (cont[r.n] || 0) + 1; });
+    return d.rows.map(r => {
+      const nome = `${fCod(r.n)}${cont[r.n] > 1 ? ' ' + r.fz : ''}`;
+      if (!r.stop) return { nome, tipo: 'ok', txt: 'Em colheita', mm: r.mm };
+      const chuva = /chuva/i.test(r.mot || '');
+      const trajeto = !r.ret && /trajeto/i.test(r.retTxt || '');
+      const aval = r.ret ? `Avaliação: ${hAval(r.ret)}` : trajeto ? 'Avaliação de trajeto' : (r.retTxt ? `Avaliação: ${r.retTxt}` : 'Sem previsão');
+      return { nome, tipo: chuva ? 'chuva' : 'parada', mot: r.mot || 'Parada', reg: r.mm > 0 ? `${mm(r.mm)} mm` : 'Sem registro', aval, trajeto, n: r.n, mm: r.mm };
+    });
+  };
+  const notaPadrao = (L, t) => {
+    const tr = [...new Set(L.filter(x => x.trajeto).map(x => `F${x.n}`))];
+    if (!tr.length) return '';
+    const lista = tr.length > 1 ? `${tr.slice(0, -1).join(', ')} e ${tr[tr.length - 1]}` : tr[0];
+    return `${tr.length > 1 ? 'Trajetos' : 'Trajeto da'} ${lista} ${tr.length > 1 ? 'serão avaliados' : 'será avaliado'} no turno ${PT[t].prox}.`;
+  };
+  const textoParcial = (L, o) => [
+    `Atualização das Frentes de Colheita - TURNO ${o.t} (${hTxt(o.de)} às ${hTxt(o.ate)}) 🚜🎋`, '',
+    ...L.map(x => (x.tipo === 'ok' ? `🚜${x.nome}: Em colheita` : `${x.tipo === 'chuva' ? '🌧️' : '⛔'}${x.nome}: ${x.tipo === 'chuva' ? x.reg : x.mot} - ${x.aval}`)),
+    ...(o.nota ? ['', o.nota] : []),
+  ].join('\n');
+  const cartaoParcial = (L, o, dia) => `<div class="sp-card" id="spCard">
+      <div class="sp-hd"><span class="sp-logo"><img src="logo-icon.png" alt="" width="22" height="23"></span>
+        <div class="sp-tt"><b>Parcial de chuva · frentes de colheita</b><small>Turno ${o.t} · ${hTxt(o.de)} às ${hTxt(o.ate)}</small></div>
+        <div class="sp-dt"><b>${dmy(dia)}</b><small>${SEM[dia.getDay()].replace('-feira', '')}</small></div></div>
+      <div class="sp-res"><span class="ok"><b>${L.filter(x => x.tipo === 'ok').length}</b> em colheita</span><span class="ch"><b>${L.filter(x => x.tipo !== 'ok').length}</b> paradas</span></div>
+      <div class="sp-lista">${L.map(x => `<div class="sp-l ${x.tipo}"><span class="sp-ic"></span><b>${esc(x.nome)}</b>
+        ${x.tipo === 'ok' ? '<span class="sp-st">Em colheita</span><span></span>' : `<span class="sp-st">${x.tipo === 'chuva' ? esc(x.reg) : esc(x.mot)}</span><span class="sp-av">${esc(x.aval)}</span>`}</div>`).join('')}</div>
+      ${o.nota ? `<p class="sp-nota">${esc(o.nota)}</p>` : ''}
+      <div class="sp-ft">Gerenciamento Operacional · COA Bioenergética Aroeira</div>
+    </div>`;
+  const pngDe = async html => {
+    const H = await carregaH2C(), tmp = document.createElement('div');
+    tmp.className = 'sp-tmp'; tmp.innerHTML = html; document.body.appendChild(tmp);
+    try { const cv = await H(tmp.firstElementChild, { scale: 2.5, backgroundColor: '#FFFFFF', useCORS: true, logging: false }); return await new Promise(ok => cv.toBlob(ok, 'image/png')); }
+    finally { tmp.remove(); }
+  };
+  const copiarPng = async (p, nome) => {
+    try {
+      if (!navigator.clipboard || !window.ClipboardItem) throw new Error('sem suporte');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': p })]);
+      toast('<i class="fa-solid fa-circle-check"></i> Imagem copiada · cole no grupo do WhatsApp (Ctrl+V)', 4500);
+    } catch (e) {
+      try { baixar(await p, nome); toast('<i class="fa-solid fa-download"></i> O navegador não deixou copiar a imagem · baixei o PNG para você anexar', 5000); }
+      catch (e2) { toast('Não foi possível gerar a imagem: ' + esc(e2.message || e2), 5000); }
+    }
+  };
+  const copiarTxt = async t => {
+    try { await navigator.clipboard.writeText(t); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+    toast('<i class="fa-solid fa-circle-check"></i> Texto copiado · cole no grupo do WhatsApp', 4000);
+  };
+  const enviarParcial = () => {
+    const M = momentos(); if (!M.length) return;
+    const n = new Date(), d = calc(M[0].foto, n, ymd(n)); if (!d) return; // chuva de hoje (00h até agora)
+    const L = linhasParcial(d), t = turnoAgora(n);
+    const o = { t, de: '00:00', ate: hhmm(n), nota: notaPadrao(L, t) };
+    const dia = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+    Painel.modal('Enviar parcial de chuva', `
+      <div class="sp-form">
+        <label>Turno<select id="spT">${['A', 'B', 'C'].map(x => `<option${x === t ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label>De<input id="spDe" type="time" value="${o.de}"></label>
+        <label>Até<input id="spAte" type="time" value="${o.ate}"></label>
+        <label class="sp-full">Observação (opcional)<input id="spNota" value="${esc(o.nota)}" placeholder="ex.: Trajetos F3 e F37 serão avaliados no turno A."></label>
+      </div>
+      <p class="hint">Chuva acumulada de hoje, das 00h até agora · dados da última planilha sincronizada${d.em ? ` (salva às ${hhmm(d.em)})` : ''}.</p>
+      <div class="sp-prev" id="spPrev">${cartaoParcial(L, o, dia)}</div>`,
+    [
+      { html: '<i class="fa-brands fa-whatsapp"></i> Copiar texto', onClick: () => copiarTxt(textoParcial(L, o)) },
+      { html: '<i class="fa-solid fa-download"></i> Baixar imagem', onClick: async () => { try { baixar(await pngDe(cartaoParcial(L, o, dia)), `parcial-chuva-${ymd(n)}-${o.ate.replace(':', 'h')}.png`); } catch (e) { toast('Não foi possível gerar a imagem: ' + esc(e.message || e), 5000); } } },
+      { html: '<i class="fa-regular fa-copy"></i> Copiar imagem', primary: true, onClick: () => copiarPng(pngDe(cartaoParcial(L, o, dia)), `parcial-chuva-${ymd(n)}-${o.ate.replace(':', 'h')}.png`) },
+    ]);
+    const atualiza = () => {
+      const tt = $('#spT').value;
+      if (tt !== o.t && $('#spNota').value === notaPadrao(L, o.t)) $('#spNota').value = notaPadrao(L, tt);
+      o.t = tt; o.de = $('#spDe').value || o.de; o.ate = $('#spAte').value || o.ate; o.nota = $('#spNota').value.trim();
+      $('#spPrev').innerHTML = cartaoParcial(L, o, dia);
+    };
+    ['#spT', '#spDe', '#spAte', '#spNota'].forEach(q => $(q).addEventListener('input', atualiza));
+  };
+
   /* ---------- seletor de data · turno ---------- */
   const opcoes = () => momentos().map(m => ({ id: m.id, txt: rotulo(m) }));
   const montarSel = () => {
@@ -196,11 +287,12 @@
         <h2 class="tp-tit"><i class="fa-solid fa-traffic-light"></i>Situação das frentes de colheita</h2>
         <div class="st-bar">
           <div class="st-nav"><button type="button" id="stAnt" aria-label="Turno anterior"><i class="fa-solid fa-chevron-left"></i></button><label class="st-selw"><select id="stSel" aria-label="Data e turno"></select><i class="fa-solid fa-chevron-down"></i></label><button type="button" id="stProx" aria-label="Próximo turno"><i class="fa-solid fa-chevron-right"></i></button></div>
-          <div class="st-acoes"><button type="button" class="st-bt" id="stImg"><i class="fa-regular fa-copy"></i>Copiar imagem</button><button type="button" class="st-bt pri" id="stPng"><i class="fa-solid fa-download"></i>Baixar imagem</button></div>
+          <div class="st-acoes"><button type="button" class="st-bt st-parc" id="stParc"><i class="fa-solid fa-cloud-showers-heavy"></i>Enviar parcial</button><button type="button" class="st-bt" id="stImg"><i class="fa-regular fa-copy"></i>Copiar imagem</button><button type="button" class="st-bt pri" id="stPng"><i class="fa-solid fa-download"></i>Baixar imagem</button></div>
         </div>
         <div class="st-palco"><div id="stFolhaBox"></div></div>
       </section>`;
       window.addEventListener('resize', ajustar);
+      $('#stParc').addEventListener('click', enviarParcial);
       $('#stImg').addEventListener('click', copiarImagem);
       $('#stPng').addEventListener('click', baixarPng);
       $('#stSel').addEventListener('change', e => { SEL = e.target.value; montarSel(); desenhar(); });
