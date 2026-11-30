@@ -25,6 +25,7 @@
   const toast = (m, ms) => (window.Painel && Painel.toast ? Painel.toast(m, ms) : null);
 
   let SIT = null, HIST = null, TIMER = null, SEL = null;
+  let FIXO = false; // true só quando o usuário escolhe um turno antigo; senão o relatório acompanha sempre a última sincronização
 
   /* ---------- turnos: cada foto vai para o turno que ela fecha ---------- */
   // janela de cada turno deslocada 2 h para frente (A 02h–10h, B 10h–18h, C 18h–02h do dia seguinte),
@@ -98,7 +99,7 @@
   };
   // o turno selecionado (padrão: o mais recente); tempos contados até o fechamento do turno, ou até agora se ele ainda está em andamento
   const atual = () => {
-    const M = momentos(); const m = M.find(x => x.id === SEL) || M[0]; if (!m) return null; SEL = m.id;
+    const M = momentos(); const m = (!FIXO && M[0]) || M.find(x => x.id === SEL) || M[0]; if (!m) return null; SEL = m.id;
     const agora = new Date(), em = new Date(m.foto.em), n = em > m.fim ? em : new Date(Math.min(+m.fim, +agora));
     const d = calc(m.foto, n, ymd(m.dia), 'ABC'.indexOf(m.t)); if (d) d.mom = m; return d;
   };
@@ -247,12 +248,12 @@
   const opcoes = () => momentos().map(m => ({ id: m.id, txt: rotulo(m) }));
   const montarSel = () => {
     const sel = $('#stSel'); if (!sel) return;
-    const O = opcoes(); if (!O.length) return; if (!O.some(o => o.id === SEL)) SEL = O[0].id;
+    const O = opcoes(); if (!O.length) return; if (!FIXO || !O.some(o => o.id === SEL)) SEL = O[0].id;
     sel.innerHTML = O.map(o => `<option value="${o.id}"${o.id === SEL ? ' selected' : ''}>${esc(o.txt)}</option>`).join('');
     const i = O.findIndex(o => o.id === SEL);
     $('#stAnt').disabled = i >= O.length - 1; $('#stProx').disabled = i <= 0;
   };
-  const passo = k => { const O = opcoes(); if (!O.length) return; const i = O.findIndex(o => o.id === SEL), j = Math.max(0, Math.min(O.length - 1, i + k)); SEL = O[j].id; montarSel(); desenhar(); };
+  const passo = k => { const O = opcoes(); if (!O.length) return; const i = O.findIndex(o => o.id === SEL), j = Math.max(0, Math.min(O.length - 1, i + k)); SEL = O[j].id; FIXO = j > 0; montarSel(); desenhar(); };
 
   /* ---------- montagem ---------- */
   // a folha tem 1120 px (tamanho da imagem) e é mostrada reduzida; em tela estreita vira layout fluido
@@ -279,7 +280,7 @@
       $('#stParc').addEventListener('click', enviarParcial);
       $('#stImg').addEventListener('click', copiarImagem);
       $('#stPng').addEventListener('click', baixarPng);
-      $('#stSel').addEventListener('change', e => { SEL = e.target.value; montarSel(); desenhar(); });
+      $('#stSel').addEventListener('change', e => { SEL = e.target.value; FIXO = e.target.selectedIndex > 0; montarSel(); desenhar(); });
       $('#stAnt').addEventListener('click', () => passo(1));
       $('#stProx').addEventListener('click', () => passo(-1));
       if (window.Layout && Layout.pagina && Layout.pagina() === 'pluvio') Layout.secoes();
@@ -290,7 +291,7 @@
 
   S.iniciar = async sit => {
     SIT = sit || null; montar();
-    if (!TIMER) TIMER = setInterval(() => { const M = momentos(); if (M[0] && SEL === M[0].id && visivel()) desenhar(); }, 30000);
+    if (!TIMER) TIMER = setInterval(() => { if (!FIXO && visivel()) desenhar(); }, 30000);
     try { if (window.Hist && Hist.lerDividido) HIST = await Hist.lerDividido('situacao'); } catch (e) { HIST = null; }
     montar();
   };

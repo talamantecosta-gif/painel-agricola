@@ -527,6 +527,22 @@
     Layout.aoEntrar = pg => { if (antes) antes(pg); if (pg.dataset.p !== 'pluvio') return; if (!MONTADO) mostrar(); else { desenharTL(true); } };
     if (naPagina()) mostrar();
   };
+  // painel aberto: confere a cada 1 min se a planilha foi publicada de novo e atualiza a tela sozinho
+  let VISTO = null;
+  const novoQue = (a, b) => String((a && a.meta && a.meta.lidoEm) || '') > String((b && b.meta && b.meta.lidoEm) || '');
+  const conferir = async () => {
+    if (document.visibilityState !== 'visible' || !window.Acesso || !Acesso.unlocked) return;
+    try {
+      const r = await fetch('pluviometrico.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+      const txt = await r.text(); if (txt === VISTO) return; VISTO = txt;
+      const d = (await Acesso.readJson(JSON.parse(txt))).data;
+      if (!d || !Array.isArray(d.reg) || !d.locais || !novoQue(d, DADOS)) return; // nunca volta para um dado mais velho
+      P.definir(d);
+      if (window.Hist && Hist.lerDividido && window.Situacao) { const h = await Hist.lerDividido('situacao'); if (h) Situacao.definirHist(h); }
+    } catch (e) { /* tenta de novo no próximo minuto */ }
+  };
+  setInterval(conferir, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') conferir(); });
   // depois de sincronizar a pasta: troca os dados sem recarregar
   P.definir = data => { DADOS = data; MONTADO = false; if (window.Situacao) Situacao.definir(data && data.situacao); if (naPagina()) mostrar(); };
   P.VERSAO = 3; // 3: situação das frentes (paradas). Muda quando a leitura da planilha muda: força republicar

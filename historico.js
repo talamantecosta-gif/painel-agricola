@@ -777,7 +777,7 @@
       }
       if (anArqNovo) novasF.analise = { nome: anArq.nome, mtime: anArq.f.lastModified };
       if (equipe) erros.length = 0; // a equipe não vê erro do que não está nas pastas dela
-      if (!resumos.length && !plLida && !extras.length && !anArqNovo && !orfaos.length) { if (equipe || !erros.length) { Painel.fecharModal(); if (!silencioso) toast('<i class="fa-solid fa-circle-check"></i> Painel em dia', 3500); await guardarUltima(); return; } Painel.modal('Nada foi publicado', `<p>Não consegui ler os arquivos novos:</p><ul class="check-list">${erros.map(x => `<li><i class="fa-solid fa-circle-exclamation"></i>${esc(x)}</li>`).join('')}</ul>`, [{ html: 'Fechar', onClick: Painel.fecharModal }]); return; }
+      if (!resumos.length && !plLida && !extras.length && !anArqNovo && !orfaos.length) { if (equipe || silencioso || !erros.length) { if (!silencioso) Painel.fecharModal(); if (!silencioso) toast('<i class="fa-solid fa-circle-check"></i> Painel em dia', 3500); await guardarUltima(); return; } Painel.modal('Nada foi publicado', `<p>Não consegui ler os arquivos novos:</p><ul class="check-list">${erros.map(x => `<li><i class="fa-solid fa-circle-exclamation"></i>${esc(x)}</li>`).join('')}</ul>`, [{ html: 'Fechar', onClick: Painel.fecharModal }]); return; }
       orfaos.forEach(d => { delete IDX.dias[d]; if (!resumos.some(r => r.d === d) && publicados && publicados.has(`${d}.json`)) arquivos.push({ path: `historico/dias/${d}.json`, apagar: true }); });
       resumos.forEach(r => { IDX.dias[r.d] = r; });
       const ordenado = {}; datas().forEach(d => { ordenado[d] = IDX.dias[d]; });
@@ -840,6 +840,29 @@
       else toast(`<i class="fa-solid fa-triangle-exclamation"></i> Histórico: ${esc(e.message || e)}`, 6000);
     } finally { SYNC = false; marcarStatus(); }
   };
+  /* ---------- vigia: a planilha do pluviométrico mudou → sincroniza e publica sozinho ----------
+     Só para quem atualiza o painel, com o GitHub conectado e a pasta já liberada nesta sessão
+     (o navegador não deixa ler a pasta sem um clique; o primeiro Sincronizar do dia libera). */
+  let VIG_SIG = null;
+  const vigiar = async () => {
+    try {
+      if (SYNC || !SUPORTA_PASTA || !Layout.editor() || document.visibilityState !== 'visible') return;
+      const c = await cfg.get(); if (!c || !c.token) return;
+      const hs = [], dir = await pastaGuardada(); if (dir) hs.push(dir); hs.push(...(await pastasExtras()));
+      const partes = [];
+      for (const h of hs) {
+        try {
+          if ((await h.queryPermission({ mode: 'read' })) !== 'granted') continue;
+          for await (const [nome, e] of h.entries()) if (e.kind === 'file' && /pluvi/i.test(nome) && !nome.startsWith('~$') && !IGNORAR.test(nome)) { const f = await e.getFile(); partes.push(`${nome}|${f.lastModified}`); }
+        } catch (e) { /* pasta indisponível agora */ }
+      }
+      const sig = partes.sort().join(';'); if (!sig) return;
+      if (VIG_SIG === null) { VIG_SIG = sig; return; }
+      if (sig !== VIG_SIG) { VIG_SIG = sig; await H.sincronizar({ silencioso: true }); }
+    } catch (e) { /* tenta de novo no próximo minuto */ }
+  };
+  setInterval(vigiar, 60000);
+
   const ULT = 'painel-hist-ultima';
   const guardarUltima = async () => { try { localStorage.setItem(ULT, new Date().toISOString()); } catch (e) { /* */ } };
 
