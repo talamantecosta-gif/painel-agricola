@@ -137,13 +137,11 @@
 .sp-ic::after { content: ""; display: block; }
 .sp-l.ok .sp-ic { background: #DCFCE7; }
 .sp-l.ok .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #16A34A; }
-.sp-l.chuva .sp-ic { background: #DBEAFE; }
-.sp-l.chuva .sp-ic::after { width: 9px; height: 9px; margin-top: 2px; border-radius: 50% 0 50% 50%; background: #2563EB; transform: rotate(-45deg); }
-.sp-l.parada .sp-ic { background: #FEE2E2; }
-.sp-l.parada .sp-ic::after { width: 9px; height: 9px; border-radius: 2px; background: #DC2626; }
+.sp-l.chuva .sp-ic, .sp-l.parada .sp-ic { background: #FEE2E2; }
+.sp-l.chuva .sp-ic::after, .sp-l.parada .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #DC2626; }
 .sp-st { color: #475569; }
 .sp-l.ok .sp-st { color: #15803D; font-weight: 700; }
-.sp-l.chuva .sp-st { color: #2563EB; font-weight: 700; }
+.sp-l.chuva .sp-st { color: #B91C1C; font-weight: 700; }
 .sp-l.parada .sp-st { color: #B91C1C; font-weight: 700; }
 .sp-av { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
 .sp-nota { margin: 4px 14px 10px; padding: 8px 10px; border-radius: 9px; background: #F8FAF7; border: 1px solid #E3EBE1; font-size: 12px; color: #334155; }
