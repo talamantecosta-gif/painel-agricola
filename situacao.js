@@ -5,7 +5,7 @@
      J/K preenchidas = PARADA; vazias = RODANDO. Chuva do dia = Turno A + B + C do formulário.
    Turnos: A 00h–08h (enviado às 08h) · B 08h–16h (enviado às 16h) · C 16h–24h (fecha o dia à meia-noite).
    Cada sincronização grava uma foto em historico/situacao/AAAA-MM.json; o seletor mostra
-   a foto que fecha cada turno (a mais próxima do fim do turno, com 2 h de tolerância depois dele).
+   a foto de cada turno: a sincronização mais recente feita até 2 h depois do fim do turno.
    ========================================================================= */
 (function () {
   'use strict';
@@ -57,8 +57,9 @@
     const G = new Map();
     fotos().forEach(f => {
       const k = turnoDa(f.em), id = `${ymd(k.dia)}|${k.t}`;
-      const dist = Math.abs(new Date(f.em) - k.fim), g = G.get(id);
-      if (!g || dist < g.dist) G.set(id, { id, ...k, foto: f, dist });
+      // vale a sincronização MAIS RECENTE do turno (até 2 h depois do fim): correções feitas depois entram no relatório
+      const g = G.get(id);
+      if (!g || new Date(f.em) > new Date(g.foto.em)) G.set(id, { id, ...k, foto: f });
     });
     return [...G.values()].sort((a, b) => b.fim - a.fim);
   };
