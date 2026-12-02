@@ -103,7 +103,9 @@
   const atual = () => {
     const M = momentos(); const m = (!FIXO && M[0]) || M.find(x => x.id === SEL) || M[0]; if (!m) return null; SEL = m.id;
     const agora = new Date(), em = new Date(m.foto.em), n = em > m.fim ? em : new Date(Math.min(+m.fim, +agora));
-    const d = calc(m.foto, n, ymd(m.dia), 'ABC'.indexOf(m.t)); if (d) d.mom = m; return d;
+    // chuva: todos os turnos já lançados na planilha. As colunas A/B/C do formulário são os turnos REAIS da operação
+    // (A 07h–15h, B 15h–23h, C 23h–07h), não os de moagem, então não dá para cortar a chuva pelo turno escolhido.
+    const d = calc(m.foto, n, ymd(m.dia)); if (d) d.mom = m; return d;
   };
 
   /* ---------- folha (a mesma que vira imagem para o grupo) ---------- */
