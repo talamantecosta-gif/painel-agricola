@@ -571,7 +571,7 @@
         const faltaArquivo = d && publicados && !publicados.has(`${d}.json`);
         if (!ja || !ja.src || ja.src.mtime < f.lastModified || ja.src.nome !== p.nome || faltaArquivo) novos.push({ ...p, f, d });
       }
-      // análises (entrega x cota do Flow) por data: da pasta e a publicada hoje
+      // análises (entrega x cota do Logtrac) por data: da pasta e a publicada hoje
       const anMap = new Map(), anFontes = new Map();
       let anArq = null; // analise.json mais recente da pasta (vira o analise.json do site)
       for (const a of analises) {
@@ -1164,7 +1164,7 @@
           ${k({ t: 'Atingimento médio da cota', ic: 'fa-bullseye', v: nf(pct, 1), un: '%', sub: `melhor ${brC(melhor.d)} · pior ${brC(pior.d)}`, st: stP(pct) })}
           ${k({ t: 'Eficiência operacional média', ic: 'fa-gauge-high', v: nf(ef, 1), un: '%', sub: `meta ${nf(metas.eficiencia, 0)}%`, st: ef == null ? '' : ef >= metas.eficiencia ? 'ok' : ef >= metas.eficiencia * .9 ? 'warn' : 'bad' })}
           ${k({ t: 'Indisponibilidade média', ic: 'fa-screwdriver-wrench', v: nf(ind, 1), un: '%', sub: `meta ≤ ${nf(metas.indisponibilidade, 0)}%`, st: ind == null ? '' : ind <= metas.indisponibilidade ? 'ok' : 'bad' })}
-          ${comEc.length ? k({ t: 'Entrega x meta média (Flow)', ic: 'fa-truck-ramp-box', v: nf(ecP, 1), un: '%', sub: `${nf(soma(comEc, r => r.ec.ent) / comEc.length, 0)} t/dia · ${comEc.length} ${comEc.length === 1 ? 'dia' : 'dias'}`, st: stP(ecP) }) : k({ t: 'Aderência de velocidade média', ic: 'fa-gauge', v: Number.isFinite(ader) ? sg(ader, 1) : '—', un: Number.isFinite(ader) ? '%' : '', sub: 'realizada sobre a dimensionada', st: !Number.isFinite(ader) ? '' : ader >= -5 ? 'ok' : ader >= -10 ? 'warn' : 'bad' })}
+          ${comEc.length ? k({ t: 'Entrega x meta média (Logtrac)', ic: 'fa-truck-ramp-box', v: nf(ecP, 1), un: '%', sub: `${nf(soma(comEc, r => r.ec.ent) / comEc.length, 0)} t/dia · ${comEc.length} ${comEc.length === 1 ? 'dia' : 'dias'}`, st: stP(ecP) }) : k({ t: 'Aderência de velocidade média', ic: 'fa-gauge', v: Number.isFinite(ader) ? sg(ader, 1) : '—', un: Number.isFinite(ader) ? '%' : '', sub: 'realizada sobre a dimensionada', st: !Number.isFinite(ader) ? '' : ader >= -5 ? 'ok' : ader >= -10 ? 'warn' : 'bad' })}
         </div>
       </section>
 

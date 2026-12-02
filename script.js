@@ -673,7 +673,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       k({ t: 'Indisponibilidade', ic: 'fa-screwdriver-wrench', v: Number.isFinite(ind) ? fmt(ind, 1) : '—', un: Number.isFinite(ind) ? '%' : '', sub: `meta ≤ ${fmt(metas.indisponibilidade, 0)}% · ${fr.filter(f => statusIndisp(f.indisp, metas.indisponibilidade) === 'bad').length} frente(s) acima`, st: Number.isFinite(ind) ? stInd : '' }),
       k({ t: 'Aderência de velocidade', ic: 'fa-gauge', v: Number.isFinite(ader) ? fmtSigned(ader, 1) : '—', un: Number.isFinite(ader) ? '%' : '', sub: 'realizada sobre a dimensionada', st: !Number.isFinite(ader) ? '' : ader >= -5 ? 'ok' : ader >= -10 ? 'warn' : 'bad' }),
     ].join('');
-    // velocímetro: entrega x meta do Flow quando a análise tem; senão produção x cota do PDF
+    // velocímetro: entrega x meta do Logtrac (analise.json) quando a análise tem; senão produção x cota do PDF
     const EC = (typeof ANALISE !== 'undefined' && ANALISE && ANALISE.entregaCota && Array.isArray(ANALISE.entregaCota.frentes) && ANALISE.entregaCota.frentes.length) ? ANALISE.entregaCota : null;
     let gEnt = T.producao, gMeta = T.cota;
     if (EC) {
@@ -682,7 +682,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       gEnt = sum(l, f => f.entrega); gMeta = sum(l, f => f.meta);
     }
     const gp = gMeta ? gEnt / gMeta * 100 : 0;
-    $('#gCotaHint').textContent = EC ? 'Entrega sobre a meta do período · Solinftec Flow' : 'Produção sobre a cota · relatório';
+    $('#gCotaHint').textContent = EC ? 'Entrega sobre a meta do período · Logtrac' : 'Produção sobre a cota · relatório';
     $('#gEntL').textContent = EC ? 'Entregue' : 'Produção'; $('#gMetaL').textContent = EC ? 'Meta' : 'Cota';
     if (!gCota && window.Layout) gCota = Layout.gauge($('#gCota'), [[90, '#C62828'], [100, '#E0A100'], [120, '#2E7D32']], 120);
     if (gCota) gCota.set(gp);
@@ -746,7 +746,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }).join('') || '<div class="empty"><i class="fa-regular fa-folder-open"></i>Sem frentes para o filtro.</div>';
   };
 
-  /* Diferença por Frente: Entrega x Meta Período do Solinftec Flow (analise.json → entregaCota);
+  /* Diferença por Frente: Entrega x Meta Período do Logtrac (analise.json → entregaCota);
      sem essa informação, usa Produção x Cota do relatório PDF. */
   const renderDif = () => {
     if (!state.M || !$('#chDif')) return;
