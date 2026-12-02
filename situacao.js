@@ -42,8 +42,8 @@
     const B = bruto(), M = new Map(); if (!B || !Array.isArray(B.reg) || !Array.isArray(B.locais)) return M;
     B.reg.forEach(([d, li, t, v]) => {
       if (d !== dia) return; const L = B.locais[li]; if (!L) return;
-      const m = String(L.frente || '').match(/^Colheita · Frente 0*(\d+)$/); if (!m) return;
-      const k = `${+m[1]}|${String(L.cod).trim()}`, a = M.get(k) || [null, null, null], i = 'ABC'.indexOf(t);
+      const m = String(L.frente || '').match(/^(Colheita|Fertirrigação) · Frente 0*(\d+)$/); if (!m) return;
+      const k = `${m[1] === 'Fertirrigação' ? 'f' : ''}${+m[2]}|${String(L.cod).trim()}`, a = M.get(k) || [null, null, null], i = 'ABC'.indexOf(t);
       if (i >= 0) { a[i] = (a[i] || 0) + (Number(v) || 0); M.set(k, a); }
     });
     return M;
@@ -70,23 +70,25 @@
   const calc = (foto, n, dia, lim = 2) => {
     if (!foto || !Array.isArray(foto.rows) || !foto.rows.length) return null;
     const hoje = foto.data || ymd(n);
-    const cont = {}; foto.rows.forEach(r => { cont[r.n] = (cont[r.n] || 0) + 1; });
+    const cont = {}; foto.rows.forEach(r => { const k = (r.fert ? 'f' : '') + r.n; cont[k] = (cont[k] || 0) + 1; });
     const form = !dia || foto.data === dia, CH = form ? new Map() : chuvaDia(dia);
-    const rows = foto.rows.map((r, i) => {
-      const ac = CH.get(`${r.n}|${String(r.cod).trim()}`) || [], t0 = r.t || [0, 0, 0];
+    let rows; const todas = foto.rows.map((r, i) => {
+      const ac = CH.get(`${r.fert ? 'f' : ''}${r.n}|${String(r.cod).trim()}`) || [], t0 = r.t || [0, 0, 0];
       // chuva: formulário PLUVIOMÉTRICO 2026 quando ele é do dia do relatório; senão, aba Acumulado (somada por turno).
       // Só os turnos até o turno escolhido (A; A e B; A, B e C)
       const t = [0, 1, 2].map(k => (k > lim ? 0 : form ? (Number(t0[k]) || 0) : ac[k] != null ? ac[k] : (Number(t0[k]) || 0)));
       const x = { ...r, i, f: `Frente ${r.n}`, t, stop: !!r.p };
       x.mm = x.t.reduce((s, v) => s + (Number(v) || 0), 0);
       x.fz = String(r.faz || '').replace(/^Faz\.\s*/, '');
-      x.curto = `F${r.n}${cont[r.n] > 1 ? ' · ' + x.fz.slice(0, 4) + '.' : ''}`;
+      x.curto = `F${r.n}${cont[(r.fert ? 'f' : '') + r.n] > 1 ? ' · ' + x.fz.slice(0, 4) + '.' : ''}`;
       if (x.stop) {
         x.pd = new Date(r.p); x.dur = n - x.pd;
         if (r.ret) { x.rd = new Date(`${hoje}T${r.ret}`); x.left = x.rd - n; }
       }
       return x;
     }).sort((a, b) => a.n - b.n || a.i - b.i);
+    // fertirrigação vai só para a parcial de chuva; o relatório da situação é das frentes de colheita
+    const fert = todas.filter(r => r.fert); rows = todas.filter(r => !r.fert);
     const nums = [...new Set(rows.map(r => r.n))];
     const stopN = nums.filter(x => rows.filter(r => r.n === x).every(r => r.stop)), runN = nums.filter(x => !stopN.includes(x));
     const perF = nums.map(x => { const a = rows.filter(r => r.n === x); return { n: x, mm: a.reduce((s, r) => s + r.mm, 0) / a.length }; });
@@ -95,7 +97,7 @@
     const st = rows.filter(r => r.stop), comRet = st.filter(r => r.rd);
     const cedo = l => l.length ? l.reduce((a, r) => (r.rd < a.rd ? r : a), l[0]) : null;
     const prox = cedo(comRet.filter(r => r.left >= 0)) || cedo(comRet);
-    return { n, hoje, rows, nums, stopN, runN, wet, avg, mx, st, prox, em: foto.em ? new Date(foto.em) : null };
+    return { n, hoje, rows, fert, nums, stopN, runN, wet, avg, mx, st, prox, em: foto.em ? new Date(foto.em) : null };
   };
   // o turno selecionado (padrão: o mais recente); tempos contados até o fechamento do turno, ou até agora se ele ainda está em andamento
   const atual = () => {
@@ -179,14 +181,15 @@
   const hTxt = t => { const [h, m] = String(t || '').split(':'); return h == null ? '' : `${pad(+h)}h${+m ? pad(+m) + 'm' : ''}`; };  // 05h30m / 09h
   const hAval = t => { const [h, m] = String(t || '').split(':'); return +m ? `${pad(+h)}:${pad(+m)}h` : `${pad(+h)}h`; };      // 08:30h / 09h
   const fCod = n => `F${pad(n)}`;
-  const linhasParcial = d => {
-    const cont = {}; d.rows.forEach(r => { cont[r.n] = (cont[r.n] || 0) + 1; });
-    return d.rows.map(r => {
+  const linhasParcial = (rows, rodando = 'Em colheita') => {
+    const cont = {}; rows.forEach(r => { cont[r.n] = (cont[r.n] || 0) + 1; });
+    return rows.map(r => {
       const nome = `${fCod(r.n)}${cont[r.n] > 1 ? ' ' + r.fz : ''}`;
-      if (!r.stop) return { nome, tipo: 'ok', txt: 'Em colheita', mm: r.mm };
+      if (!r.stop) return { nome, tipo: 'ok', txt: rodando, mm: r.mm };
       const chuva = /chuva/i.test(r.mot || '');
       const trajeto = !r.ret && /trajeto/i.test(r.retTxt || '');
-      const aval = r.ret ? `Avaliação: ${hAval(r.ret)}` : trajeto ? 'Avaliação de trajeto' : (r.retTxt ? `Avaliação: ${r.retTxt}` : 'Sem previsão');
+      const rt = String(r.retTxt || '').trim(), rtN = rt ? rt.charAt(0).toUpperCase() + rt.slice(1).toLowerCase() : '';
+      const aval = r.ret ? `Avaliação: ${hAval(r.ret)}` : trajeto ? 'Avaliação de trajeto' : (rt ? (/^aguard|^avalia/i.test(rt) ? rtN : `Avaliação: ${rt}`) : 'Sem previsão');
       return { nome, tipo: chuva ? 'chuva' : 'parada', mot: r.mot || 'Parada', reg: r.mm > 0 ? `${mm(r.mm)} mm` : 'Sem registro', aval, trajeto, n: r.n, mm: r.mm };
     });
   };
@@ -197,17 +200,17 @@
     return `${tr.length > 1 ? 'Trajetos' : 'Trajeto da'} ${lista} ${tr.length > 1 ? 'serão avaliados' : 'será avaliado'} no turno ${PT[t].prox}.`;
   };
   // estilo do cartão vai junto com ele: a imagem sai certa mesmo se o situacao.css estiver em cache
-  const SP_CSS = `.sp-tmp { position: fixed; left: -10000px; top: 0; } .sp-card { width: 400px; max-width: 100%; background: #fff; border-radius: 14px; overflow: hidden; color: #0F2A1A; font-size: 12.5px; line-height: 1.35; box-shadow: 0 10px 28px -18px rgba(20,83,45,.5); } .sp-tmp .sp-card { box-shadow: none; } .sp-hd { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: linear-gradient(100deg, #14532D, #15803D); color: #fff; } .sp-logo { flex: none; width: 32px; height: 32px; border-radius: 8px; background: #fff; display: grid; place-items: center; } .sp-tt { flex: 1; min-width: 0; } .sp-tt b { display: block; font-size: 14px; line-height: 1.2; } .sp-tt small, .sp-dt small { display: block; font-size: 11px; opacity: .88; } .sp-dt { text-align: right; flex: none; } .sp-dt b { display: block; font-size: 16px; } .sp-res { display: flex; gap: 8px; padding: 10px 14px 4px; } .sp-res span { flex: 1; padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; } .sp-res b { font-size: 17px; margin-right: 3px; } .sp-res .ok { background: #F0FDF4; color: #15803D; } .sp-res .ch { background: #EFF6FF; color: #1D4ED8; } .sp-lista { padding: 4px 14px 6px; } .sp-l { display: grid; grid-template-columns: 22px 132px minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 6px 0; border-bottom: 1px dashed #E3EBE1; } .sp-l:last-child { border-bottom: 0; } .sp-l > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp-ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; } .sp-ic::after { content: ""; display: block; } .sp-l.ok .sp-ic { background: #DCFCE7; } .sp-l.ok .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #16A34A; } .sp-l.chuva .sp-ic, .sp-l.parada .sp-ic { background: #FEE2E2; } .sp-l.chuva .sp-ic::after, .sp-l.parada .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #DC2626; } .sp-st { color: #475569; } .sp-l.ok .sp-st { color: #15803D; font-weight: 700; } .sp-l.chuva .sp-st { color: #B91C1C; font-weight: 700; } .sp-l.parada .sp-st { color: #B91C1C; font-weight: 700; } .sp-av { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11.5px; font-weight: 700; white-space: nowrap; } .sp-nota { margin: 4px 14px 10px; padding: 8px 10px; border-radius: 9px; background: #F8FAF7; border: 1px solid #E3EBE1; font-size: 12px; color: #334155; } .sp-ft { padding: 7px 14px 9px; border-top: 1px solid #E3EBE1; font-size: 10.5px; color: #64748B; } .sp-mm { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #EFF6FF; color: #1D4ED8; font-size: 11.5px; font-weight: 700; white-space: nowrap; } .sp-res span { flex: 1 1 0; } .sp-res span.mm { background: #EFF6FF; color: #1D4ED8; } .sp-res span small { display: block; font-size: 10.5px; font-weight: 600; opacity: .8; margin-top: 1px; }`;
+  const SP_CSS = `.sp-tmp { position: fixed; left: -10000px; top: 0; } .sp-card { width: 400px; max-width: 100%; background: #fff; border-radius: 14px; overflow: hidden; color: #0F2A1A; font-size: 12.5px; line-height: 1.35; box-shadow: 0 10px 28px -18px rgba(20,83,45,.5); } .sp-tmp .sp-card { box-shadow: none; } .sp-hd { display: flex; align-items: center; gap: 10px; padding: 11px 14px; background: linear-gradient(100deg, #14532D, #15803D); color: #fff; } .sp-logo { flex: none; width: 32px; height: 32px; border-radius: 8px; background: #fff; display: grid; place-items: center; } .sp-tt { flex: 1; min-width: 0; } .sp-tt b { display: block; font-size: 14px; line-height: 1.2; } .sp-tt small, .sp-dt small { display: block; font-size: 11px; opacity: .88; } .sp-dt { text-align: right; flex: none; } .sp-dt b { display: block; font-size: 16px; } .sp-res { display: flex; gap: 8px; padding: 10px 14px 4px; } .sp-res span { flex: 1; padding: 6px 10px; border-radius: 9px; font-size: 12px; font-weight: 600; } .sp-res b { font-size: 17px; margin-right: 3px; } .sp-res .ok { background: #F0FDF4; color: #15803D; } .sp-res .ch { background: #EFF6FF; color: #1D4ED8; } .sp-lista { padding: 4px 14px 6px; } .sp-l { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 3px; padding: 6px 0; border-bottom: 1px dashed #E3EBE1; } .sp-l > .sp-ic { flex: none; } .sp-l > b { flex: none; width: 132px; } .sp-l > .sp-st { flex: 1 0 auto; white-space: nowrap; } .sp-l > .sp-av, .sp-l > .sp-mm { margin-left: auto; } .sp-sec { margin: 10px 0 2px; padding-bottom: 3px; border-bottom: 1px solid #E3EBE1; font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: #475569; } .sp-lista > .sp-sec:first-child { margin-top: 4px; } .sp-l:last-child { border-bottom: 0; } .sp-l > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sp-ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; } .sp-ic::after { content: ""; display: block; } .sp-l.ok .sp-ic { background: #DCFCE7; } .sp-l.ok .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #16A34A; } .sp-l.chuva .sp-ic, .sp-l.parada .sp-ic { background: #FEE2E2; } .sp-l.chuva .sp-ic::after, .sp-l.parada .sp-ic::after { width: 10px; height: 10px; border-radius: 50%; background: #DC2626; } .sp-st { color: #475569; } .sp-l.ok .sp-st { color: #15803D; font-weight: 700; } .sp-l.chuva .sp-st { color: #B91C1C; font-weight: 700; } .sp-l.parada .sp-st { color: #B91C1C; font-weight: 700; } .sp-av { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #FEF3C7; color: #92400E; font-size: 11.5px; font-weight: 700; white-space: nowrap; } .sp-nota { margin: 4px 14px 10px; padding: 8px 10px; border-radius: 9px; background: #F8FAF7; border: 1px solid #E3EBE1; font-size: 12px; color: #334155; } .sp-ft { padding: 7px 14px 9px; border-top: 1px solid #E3EBE1; font-size: 10.5px; color: #64748B; } .sp-mm { justify-self: end; padding: 2px 8px; border-radius: 999px; background: #EFF6FF; color: #1D4ED8; font-size: 11.5px; font-weight: 700; white-space: nowrap; } .sp-res span { flex: 1 1 0; } .sp-res span.mm { background: #EFF6FF; color: #1D4ED8; } .sp-res span small { display: block; font-size: 10.5px; font-weight: 600; opacity: .8; margin-top: 1px; }`;
   // média da chuva: só as fazendas onde choveu (mm > 0)
   const mediaChuva = L => { const c = L.filter(x => x.mm > 0); return c.length ? c.reduce((s, x) => s + x.mm, 0) / c.length : 0; };
   const nPar = L => L.filter(x => x.tipo !== 'ok').length;
   const cartaoParcial = (L, o, dia) => `<div class="sp-card" id="spCard"><style>${SP_CSS}</style>
       <div class="sp-hd"><span class="sp-logo"><img src="logo-icon.png" alt="" width="22" height="23"></span>
-        <div class="sp-tt"><b>Parcial de chuva · frentes de colheita</b><small>Turno ${o.t} · ${hTxt(o.de)} às ${hTxt(o.ate)}</small></div>
+        <div class="sp-tt"><b>Parcial de chuva · frentes</b><small>Turno ${o.t} · ${hTxt(o.de)} às ${hTxt(o.ate)}</small></div>
         <div class="sp-dt"><b>${dmy(dia)}</b><small>${SEM[dia.getDay()].replace('-feira', '')}</small></div></div>
-      <div class="sp-res"><span class="ok"><b>${L.filter(x => x.tipo === 'ok').length}</b> em colheita</span><span class="ch"><b>${nPar(L)}</b> ${nPar(L) === 1 ? 'parada' : 'paradas'}</span><span class="mm"><b>${mm(mediaChuva(L))}</b> mm<small>${mediaChuva(L) > 0 ? 'média' : 'sem chuva'}</small></span></div>
-      <div class="sp-lista">${L.map(x => `<div class="sp-l ${x.tipo}${x.tipo !== 'ok' && !(x.mm > 0) ? ' semreg' : ''}"><span class="sp-ic"></span><b>${esc(x.nome)}</b>
-        ${x.tipo === 'ok' ? `<span class="sp-st">Em colheita</span>${x.mm > 0 ? `<span class="sp-mm">Registrou ${mm(x.mm)} mm</span>` : '<span></span>'}` : `<span class="sp-st">${x.tipo === 'chuva' ? esc(x.reg) : esc(x.mot)}</span><span class="sp-av">${esc(x.aval)}</span>`}</div>`).join('')}</div>
+      <div class="sp-res"><span class="ok"><b>${L.filter(x => x.tipo === 'ok').length}</b> em operação</span><span class="ch"><b>${nPar(L)}</b> ${nPar(L) === 1 ? 'parada' : 'paradas'}</span><span class="mm"><b>${mm(mediaChuva(L))}</b> mm<small>${mediaChuva(L) > 0 ? 'média' : 'sem chuva'}</small></span></div>
+      <div class="sp-lista">${L.map(x => `${x.sec ? `<div class="sp-sec">${esc(x.sec)}</div>` : ''}<div class="sp-l ${x.tipo}${x.tipo !== 'ok' && !(x.mm > 0) ? ' semreg' : ''}"><span class="sp-ic"></span><b>${esc(x.nome)}</b>
+        ${x.tipo === 'ok' ? `<span class="sp-st">${esc(x.txt)}</span>${x.mm > 0 ? `<span class="sp-mm">Registrou ${mm(x.mm)} mm</span>` : '<span></span>'}` : `<span class="sp-st">${x.tipo === 'chuva' ? esc(x.reg) : esc(x.mot)}</span><span class="sp-av">${esc(x.aval)}</span>`}</div>`).join('')}</div>
       ${o.nota ? `<p class="sp-nota">${esc(o.nota)}</p>` : ''}
       <div class="sp-ft">Gerenciamento Operacional · COA Bioenergética Aroeira</div>
     </div>`;
@@ -230,7 +233,9 @@
   const enviarParcial = () => {
     const M = momentos(); if (!M.length) return;
     const n = new Date(), d = calc(M[0].foto, n, ymd(n)); if (!d) return; // chuva de hoje (00h até agora)
-    const L = linhasParcial(d), t = turnoAgora(n);
+    const LC = linhasParcial(d.rows), LF = linhasParcial(d.fert || [], 'Em operação');
+    if (LF.length) { if (LC[0]) LC[0].sec = 'Colheita'; LF[0].sec = 'Fertirrigação'; }
+    const L = [...LC, ...LF], t = turnoAgora(n);
     const o = { t, de: '00:00', ate: hhmm(n), nota: notaPadrao(L, t) };
     const dia = new Date(n.getFullYear(), n.getMonth(), n.getDate());
     Painel.modal('Enviar parcial de chuva', `

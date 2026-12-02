@@ -70,12 +70,12 @@
       const out = [];
       rows.slice(fi + 1).forEach(r => {
         if (!r || !r[c.fr]) return;
-        const m = norm(r[c.fr]).match(/^colheita\s*frente\s*(\d+)/); if (!m) return;
+        const m = norm(r[c.fr]).match(/^(colheita|fertirrigacao)\s*frente\s*(\d+)/); if (!m) return;
         const t = ['A', 'B', 'C'].map(k => Math.max(0, num(r[c[k]]) || 0));
         const dp = iso(r[c.dp]), hp = hora(r[c.hp]), mot = String(r[c.mot] ?? '').trim(), rv = r[c.ret];
         const parada = !!(dp || hp);
         const retH = parada ? hora(rv) : null, retTxt = parada && !retH && rv != null && String(rv).trim() ? String(rv).trim() : null;
-        out.push({ n: +m[1], cod: String(r[c.cod] ?? '').trim(), faz: fazN(r[c.faz]), t, p: parada ? `${dp || data}T${hp || '00:00'}` : null, mot: parada ? (mot || 'Não informado') : null, ret: retH, retTxt });
+        out.push({ n: +m[2], ...(m[1] === 'fertirrigacao' ? { fert: true } : {}), cod: String(r[c.cod] ?? '').trim(), faz: fazN(r[c.faz]), t, p: parada ? `${dp || data}T${hp || '00:00'}` : null, mot: parada ? (mot || 'Não informado') : null, ret: retH, retTxt });
       });
       if (out.length) return { data, rows: out };
     }
@@ -545,7 +545,7 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') conferir(); });
   // depois de sincronizar a pasta: troca os dados sem recarregar
   P.definir = data => { DADOS = data; MONTADO = false; if (window.Situacao) Situacao.definir(data && data.situacao); if (naPagina()) mostrar(); };
-  P.VERSAO = 3; // 3: situação das frentes (paradas). Muda quando a leitura da planilha muda: força republicar
+  P.VERSAO = 4; // 4: fertirrigação na situação (parcial de chuva). 3: 3: situação das frentes (paradas). Muda quando a leitura da planilha muda: força republicar
   P.dados = () => D;
   P.bruto = () => DADOS;
   P.filtro = F;
