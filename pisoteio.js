@@ -65,7 +65,7 @@
     return out;
   };
 
-  const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const PDFJS_WORKER = 'vendor/pdf.worker.min.js';
   P.ehBoletim = nome => /\.pdf$/i.test(nome) && /pisoteio/i.test(nome);
   const dataDoNome = nome => { const m = String(nome).match(/(\d{2})[-_.](\d{2})[-_.](\d{4})/); return m ? `${m[3]}-${m[2]}-${m[1]}` : null; };
   const dataPdf = s => { const m = String(s || '').match(/D:(\d{4})(\d{2})(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : null; };
@@ -74,7 +74,7 @@
   P.lerPdf = async file => {
     if (!window.pdfjsLib) throw new Error('a biblioteca pdf.js não carregou (verifique a internet)');
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-    const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
     const itens = [];
     for (let p = 1; p <= pdf.numPages; p++) {
       const tc = await (await pdf.getPage(p)).getTextContent();

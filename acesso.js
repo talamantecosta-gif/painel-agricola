@@ -9,7 +9,10 @@
    ========================================================================= */
 (function () {
   'use strict';
-  const ITER = 310000;
+  // PBKDF2-SHA256: 600 mil iterações (recomendação OWASP). Cada usuário guarda as suas no acesso.json,
+  // então quem ainda está com 310 mil continua entrando normalmente até a próxima sincronização da planilha.
+  const ITER = 600000;
+  const MANTER_DIAS = 7; // "Manter conectado" vale por no máximo 7 dias neste aparelho
   const SES_KEY = 'painel-acesso';
   const te = new TextEncoder(), td = new TextDecoder();
   const subtle = (window.crypto && window.crypto.subtle) || null;
@@ -52,6 +55,15 @@
     return ent;
   };
   const checkPass = p => (p || '').length >= 8;
+  /** Avalia a senha (sem bloquear as já existentes): 'fraca' | 'media' | 'forte'. */
+  const COMUNS = /^(?:(?:senha|password|aroeira|bioenergetica|painel|usina|admin|qwerty|abc|123|1234|12345|123456|12345678)[^a-z]*)+$/i;
+  const forcaSenha = p => {
+    p = String(p || ''); const tipos = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(p)).length;
+    if (p.length < 12 || COMUNS.test(p) || /^(.)\1+$/.test(p) || tipos < 2) return 'fraca';
+    return p.length >= 14 && tipos >= 3 ? 'forte' : 'media';
+  };
+  /** Há usuários no acesso.json com menos iterações que o padrão atual? (a sincronização refaz com as mesmas senhas) */
+  const precisaAtualizar = () => !!(CFG && Array.isArray(CFG.usuarios) && CFG.usuarios.some(x => (x.iter || 0) < ITER));
 
   /** Cria o acesso.json do zero com o primeiro usuário (gera uma nova chave do painel). */
   const createConfig = async (user, pass) => {
@@ -100,7 +112,7 @@
     if (!(await verify(key))) throw new Error('Acesso desatualizado. Peça um novo usuário ao administrador.');
     K = key; KRAW = kraw; USER = u;
     try { TKR = await tkBits(u, pass); } catch (e) { TKR = null; }
-    const ses = JSON.stringify({ id, n: USER, k: b64(kraw), w: TKR ? b64(TKR) : null });
+    const ses = JSON.stringify({ id, n: USER, k: b64(kraw), w: TKR ? b64(TKR) : null, ...(keep ? { exp: Date.now() + MANTER_DIAS * 864e5 } : {}) });
     try { sessionStorage.setItem(SES_KEY, ses); if (keep) localStorage.setItem(SES_KEY, ses); else localStorage.removeItem(SES_KEY); } catch (e) { /* sem storage */ }
     return USER;
   };
@@ -110,6 +122,7 @@
     if (!s) return false;
     try {
       const o = JSON.parse(s);
+      if (o.exp && Date.now() > o.exp) throw new Error('sessão expirada');
       if (!CFG.usuarios.some(x => x.id === o.id)) throw new Error('usuário removido');
       const kraw = unb64(o.k), key = await importK(kraw);
       if (!(await verify(key))) throw new Error('chave trocada');
@@ -152,7 +165,7 @@
     const ano = new Date().getFullYear();
     el.innerHTML = `
       <header class="topbar"><div class="topbar__inner">
-        <span class="brand"><span class="brand__logo"><img src="logo-icon.png" alt="" onerror="this.remove()"></span>
+        <span class="brand"><span class="brand__logo"><img src="logo-icon.png" alt="" data-fb></span>
           <span class="brand__text"><strong>Gerenciamento Operacional</strong><small>Centro de Operações Agrícolas</small></span></span>
         <span class="report-chip"><i class="fa-solid fa-lock"></i><span>Acesso restrito</span></span>
       </div></header>
@@ -172,13 +185,13 @@
             </ul>
           </div>
           <div class="auth__panel">
-            <img class="auth__logo" src="logo.png" alt="Bioenergética Aroeira" onerror="this.remove()">
+            <img class="auth__logo" src="logo.png" alt="Bioenergética Aroeira" data-fb>
             ${inner}
           </div>
         </section>
       </main>
       <footer class="footer"><div class="footer__inner">
-        <div class="footer__brand"><span class="brand__logo brand__logo--lg"><img src="logo.png" alt="Bioenergética Aroeira" onerror="this.remove()"></span>
+        <div class="footer__brand"><span class="brand__logo brand__logo--lg"><img src="logo.png" alt="Bioenergética Aroeira" data-fb></span>
           <div><strong>Gerenciamento Operacional · Operação Agrícola</strong><small>Bioenergética Aroeira</small></div></div>
         <p class="copyright">© ${ano} Talamante. Todos os direitos reservados.</p>
       </div></footer>`;
@@ -198,7 +211,7 @@
       <form class="auth__form" autocomplete="on">
         <label class="auth__field"><span>Usuário</span><span class="field"><i class="fa-solid fa-user"></i><input name="u" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></span></label>
         <label class="auth__field"><span>Senha</span><span class="field"><i class="fa-solid fa-key"></i><input name="p" type="password" autocomplete="current-password" required><button type="button" class="auth__eye" aria-label="Mostrar senha" title="Mostrar senha"><i class="fa-regular fa-eye"></i></button></span></label>
-        <label class="auth__keep"><input type="checkbox" name="k"> Manter conectado neste aparelho</label>
+        <label class="auth__keep"><input type="checkbox" name="k"> Manter conectado neste aparelho por 7 dias <small>(não use em computador compartilhado)</small></label>
         <p class="auth__msg auth__msg--bad" role="alert" hidden></p>
         <button class="btn btn--primary auth__go" type="submit"><i class="fa-solid fa-right-to-bracket"></i><span>Entrar</span></button>
       </form>`);
@@ -212,8 +225,14 @@
     });
   });
 
+  /* ---------- Imagens com fallback (substitui os onerror inline, bloqueados pela CSP) ---------- */
+  // <img data-fb> some se não carregar; <img data-fb="pai"> também marca o pai com .is-fallback
+  const fbImg = img => { if (img.dataset.fb === 'pai' && img.parentNode) img.parentNode.classList.add('is-fallback'); img.remove(); };
+  addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.hasAttribute('data-fb')) fbImg(t); }, true);
+  document.querySelectorAll('img[data-fb]').forEach(i => { if (i.complete && i.naturalWidth === 0) fbImg(i); });
+
   window.Acesso = {
-    gate, login, logout, loadConfig, createConfig, addUser, removeUser, listUsers, checkPass, userId,
+    gate, login, logout, loadConfig, createConfig, addUser, removeUser, listUsers, checkPass, forcaSenha, precisaAtualizar, ITER, userId,
     encryptJson, decryptJson, readJson, isProtected, esc, tokenEquipe,
     get editores() { return EDS.slice(); },
     get user() { return USER; }, get config() { return CFG; }, set config(c) { CFG = c; },

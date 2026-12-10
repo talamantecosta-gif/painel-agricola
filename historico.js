@@ -265,7 +265,7 @@
   };
   const carregaXlsx = () => new Promise((ok, nok) => {
     if (window.XLSX) return ok(window.XLSX);
-    const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    const sc = document.createElement('script'); sc.src = 'vendor/xlsx.full.min.js';
     sc.onload = () => ok(window.XLSX); sc.onerror = () => nok(new Error('o leitor de planilhas não carregou (verifique a internet)'));
     document.head.appendChild(sc);
   });
@@ -500,7 +500,17 @@
     let cfgN = cfgA, removidos = 0;
     // token da equipe: vai só para quem tem permissão de atualizar, criptografado com a senha de cada um
     const tk = c && c.equipe ? { owner: c.owner, repo: c.repo, branch: c.branch || 'main', token: c.equipe } : null;
-    for (const [u, p] of lista) if (p) { progresso(`Atualizando os usuários do painel… ${u}`); cfgN = await Acesso.addUser(cfgN, u, p, editores.has(u) ? tk : null); }
+    // o token da equipe dá escrita no repositório: só vai para editor com senha forte (14+ caracteres, 3 tipos)
+    const semTk = [], fracas = [];
+    for (const [u, p] of lista) if (p) {
+      progresso(`Atualizando os usuários do painel… ${u}`);
+      const forte = Acesso.forcaSenha(p) === 'forte';
+      if (Acesso.forcaSenha(p) === 'fraca') fracas.push(u);
+      if (tk && editores.has(u) && !forte) semTk.push(u);
+      cfgN = await Acesso.addUser(cfgN, u, p, editores.has(u) && forte ? tk : null);
+    }
+    if (fracas.length) avisos.push(`${fracas.length} senha(s) fraca(s) — continuam valendo, mas recomendo trocar por 12+ caracteres: ${fracas.join(', ')}`);
+    if (semTk.length) avisos.push(`o token da equipe NÃO foi para ${semTk.join(', ')}: a senha precisa ter 14+ caracteres com letras, números e símbolo`);
     for (const x of atuais) {
       const nome = String(x.nome || '').toLowerCase();
       if (lista.has(nome) || nome === eu || nome === '(sem nome)') continue;
@@ -508,7 +518,7 @@
     }
     cfgN = { ...cfgN, editores: await Acesso.encryptJson([...editores]) };
     if (tab.cab.e < 0) avisos.push('não achei a coluna de permissão de atualizar (ex.: "Atualizar") — ninguém além do administrador publica');
-    return { cfg: cfgN, mudou: true, total: cfgN.usuarios.length, removidos, avisos, editores: editores.size, comToken: tk ? [...editores].filter(u => lista.get(u)).length : 0 };
+    return { cfg: cfgN, mudou: true, total: cfgN.usuarios.length, removidos, avisos, editores: editores.size, comToken: tk ? [...editores].filter(u => lista.get(u) && Acesso.forcaSenha(lista.get(u)) === 'forte').length : 0 };
   };
 
   H.sincronizar = async ({ silencioso = false, trocarPasta = false } = {}) => {
@@ -608,7 +618,7 @@
       const semNova = mudou('semanal', semArq);
       const psSig = psArqs.length ? hashTxt(psArqs.map(a => `${a.nome}|${a.f.lastModified}`).sort().join(';')) : null;
       const psNova = !!(psSig && window.Pisoteio && (!F.pisoteio || F.pisoteio.sig !== psSig || F.pisoteio.v !== Pisoteio.VERSAO));
-      const incNova = mudou('incendio', pls.incendio), tkSig = hashTxt(c && c.equipe ? `${c.owner}|${c.repo}|${c.equipe}` : ''), usNova = !!(pls.usuarios && Layout.dono && Layout.dono() && (mudou('usuarios', pls.usuarios) || ((F.usuarios || {}).tk || hashTxt('')) !== tkSig)), coaNova = mudou('coa', coaArq), pvNova = mudou('pluvio', pls.pluvio) || !!(pls.pluvio && window.Pluvio && (F.pluvio || {}).v !== Pluvio.VERSAO);
+      const incNova = mudou('incendio', pls.incendio), tkSig = hashTxt(c && c.equipe ? `${c.owner}|${c.repo}|${c.equipe}` : ''), usNova = !!(pls.usuarios && Layout.dono && Layout.dono() && (mudou('usuarios', pls.usuarios) || ((F.usuarios || {}).tk || hashTxt('')) !== tkSig || (Acesso.precisaAtualizar && Acesso.precisaAtualizar()))), coaNova = mudou('coa', coaArq), pvNova = mudou('pluvio', pls.pluvio) || !!(pls.pluvio && window.Pluvio && (F.pluvio || {}).v !== Pluvio.VERSAO);
       const cotaNova = mudou('cota', pls.cota) || !!(pls.cota && (F.cota || {}).v !== COTA_V);
       const entNova = mudou('entrega', pls.entrega) || !!(pls.entrega && (F.entrega || {}).v !== ENT_V);
       if (!novos.length && !anNovas.length && !plNova && !incNova && !usNova && !coaNova && !pvNova && !scNova && !semNova && !psNova && !cotaNova && !entNova && !orfaos.length && !anArqNovo) {
@@ -671,7 +681,7 @@
         const p = pls.usuarios; progresso('Atualizando os usuários do painel…');
         try {
           const r = await atualizarUsuarios(p.f, c);
-          if (r.mudou) arquivos.push({ path: 'acesso.json', content: JSON.stringify(r.cfg, null, 1) });
+          if (r.mudou) { arquivos.push({ path: 'acesso.json', content: JSON.stringify(r.cfg, null, 1) }); Acesso.config = r.cfg; } // já com 600 mil iterações: não refaz na próxima
           novasF.usuarios = { nome: p.nome, mtime: p.f.lastModified, tk: tkSig };
           extras.push(`usuários (${r.total} liberados${r.removidos ? `, ${r.removidos} removido${r.removidos > 1 ? 's' : ''}` : ''} · ${r.editores} com permissão de atualizar${r.comToken ? `, ${r.comToken} com o token da equipe` : ''})`);
           r.avisos.forEach(a => erros.push(`${p.nome}: ${a}`));
@@ -911,6 +921,7 @@
       ${dono ? `<h4 class="gh-sub"><i class="fa-solid fa-users"></i> Token temporário da equipe</h4>
       <p class="hint">Vai para os usuários marcados na coluna <b>Atualizar</b> da planilha de usuários, criptografado com a senha de cada um. ${c.equipe ? '<b>Há um token da equipe salvo.</b>' : 'Nenhum token da equipe salvo.'}</p>
       <div class="gh-form"><label class="gh-full">Token da equipe<input id="ghEq" type="password" placeholder="${c.equipe ? 'Token da equipe salvo — deixe em branco para manter' : 'github_pat_…'}" autocomplete="off"></label></div>` : ''}
+      <p class="hint" style="color:#B5531A"><b>Atenção:</b> o token da equipe fica no acesso.json público, protegido só pela senha de cada editor — quem descobrir uma dessas senhas consegue alterar o painel. Prefira não usar; se usar, ele só vai para editores com senha forte (14+ caracteres). Gere com validade curta e troque com frequência.</p>
       <p class="hint">Os tokens ficam protegidos pela senha do painel e só são enviados para api.github.com. Crie em GitHub → Settings → Developer settings → Fine-grained tokens, só com o repositório do painel e a permissão <b>Contents: Read and write</b>.</p>
       <p class="hint" id="ghMsg"></p>`,
     [
