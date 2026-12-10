@@ -1481,11 +1481,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   };
 
   /* ---------- Importação do PDF ---------- */
-  const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const PDFJS_WORKER = 'vendor/pdf.worker.min.js';
   const extractPdfItems = async file => {
     if (!window.pdfjsLib) throw new Error('Biblioteca pdf.js não carregou. Verifique a conexão com a internet.');
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
-    const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise;
     const items = [];
     for (let p = 1; p <= pdf.numPages; p++) {
       const page = await pdf.getPage(p);

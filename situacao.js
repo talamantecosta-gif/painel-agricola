@@ -148,7 +148,7 @@
   let h2c = null;
   const carregaH2C = () => h2c || (h2c = new Promise((ok, nok) => {
     if (window.html2canvas) return ok(window.html2canvas);
-    const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+    const s = document.createElement('script'); s.src = 'vendor/html2canvas.min.js';
     s.onload = () => ok(window.html2canvas); s.onerror = () => { h2c = null; nok(new Error('não consegui carregar o gerador de imagem')); }; document.head.appendChild(s);
   }));
   const gerarPng = async () => {
