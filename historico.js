@@ -138,6 +138,10 @@
   const porDia = x => { const { dias, ...m } = x; const p = {}; Object.entries(dias || {}).forEach(([d, r]) => { const k = mesDe(d); (p[k] = p[k] || {})[d] = r; }); return { m, p }; };
   const juntaDia = (m, p) => ({ ...m, dias: Object.assign({}, ...Object.keys(p).sort().map(k => p[k] || {})) });
   const DIV = {
+    // justificativas de alarmes: um arquivo por dia do alarme (a cada sincronização só o dia de hoje muda)
+    justificativas: { path: 'historico/justificativas.json',
+      dividir: x => { const { linhas, ...m } = x; const p = {}; (linhas || []).forEach(r => { const k = String(r[1] || '').slice(0, 10); if (k) (p[k] = p[k] || []).push(r); }); return { m, p }; },
+      juntar: (m, p) => ({ ...m, linhas: Object.keys(p).sort().flatMap(k => p[k] || []) }) },
     indice: { path: 'historico/indice-operacao.json', dividir: porDia, juntar: juntaDia },
     cotas: { path: 'historico/cotas.json', dividir: porDia, juntar: juntaDia },
     coa: { path: 'historico/analise-coa.json',
@@ -535,10 +539,11 @@
       await carregarIndice(c && c.token ? c : null);
       // arquivos da pasta
       const pdfs = [], analises = [], planilhas = [];
-      let coaArq = null, scDir = null, semArq = null; const psArqs = [];
+      let coaArq = null, scDir = null, semArq = null; const psArqs = [], jfArqs = [];
       try { for await (const [nome, h] of dir.entries()) {
         if (h.kind === 'directory' && /master\s*driver|scania/i.test(nome)) { scDir = h; continue; }
         if (h.kind !== 'file') continue;
+        if (window.Justificativas && Justificativas.ehArquivo(nome)) { jfArqs.push({ nome, h, f: await h.getFile() }); continue; }
         if (window.Pisoteio && Pisoteio.ehBoletim(nome)) psArqs.push({ nome, h, f: await h.getFile() });
         else if (/pisoteio/i.test(nome)) continue; // boletim de pisoteio nunca é relatório diário
         else if (/\.pdf$/i.test(nome)) pdfs.push({ nome, h });
@@ -554,6 +559,7 @@
         if (!ok) { if (!equipe) semPerm.push(ex.name); continue; }
         progresso(`Lendo a pasta ${ex.name}…`);
         try { for await (const [nome, h] of ex.entries()) {
+          if (h.kind === 'file' && window.Justificativas && Justificativas.ehArquivo(nome)) { jfArqs.push({ nome, h, f: await h.getFile(), pasta: ex.name }); continue; }
           if (h.kind !== 'file' || nome.startsWith('~$') || !/\.xls[xmb]?$/i.test(nome)) continue;
           if (/cota|entrega|viage|transporte|happ|pluvi/i.test(nome) && !IGNORAR.test(nome)) planilhas.push({ nome, h, pasta: ex.name });
         } } catch (e) { if (!equipe) semPerm.push(ex.name); } // pasta não encontrada neste computador
@@ -617,11 +623,13 @@
       const scNova = !!(scSig && window.Scania && (!F.scania || F.scania.sig !== scSig || F.scania.v !== Scania.VERSAO));
       const semNova = mudou('semanal', semArq);
       const psSig = psArqs.length ? hashTxt(psArqs.map(a => `${a.nome}|${a.f.lastModified}`).sort().join(';')) : null;
+      const jfSig = jfArqs.length ? hashTxt(jfArqs.map(a => `${a.nome}|${a.f.lastModified}|${a.f.size}`).sort().join(';')) : null;
+      const jfNova = !!(jfSig && window.Justificativas && (!F.justificativas || F.justificativas.sig !== jfSig || F.justificativas.v !== Justificativas.VERSAO));
       const psNova = !!(psSig && window.Pisoteio && (!F.pisoteio || F.pisoteio.sig !== psSig || F.pisoteio.v !== Pisoteio.VERSAO));
       const incNova = mudou('incendio', pls.incendio), tkSig = hashTxt(c && c.equipe ? `${c.owner}|${c.repo}|${c.equipe}` : ''), usNova = !!(pls.usuarios && Layout.dono && Layout.dono() && (mudou('usuarios', pls.usuarios) || ((F.usuarios || {}).tk || hashTxt('')) !== tkSig || (Acesso.precisaAtualizar && Acesso.precisaAtualizar()))), coaNova = mudou('coa', coaArq), pvNova = mudou('pluvio', pls.pluvio) || !!(pls.pluvio && window.Pluvio && (F.pluvio || {}).v !== Pluvio.VERSAO);
       const cotaNova = mudou('cota', pls.cota) || !!(pls.cota && (F.cota || {}).v !== COTA_V);
       const entNova = mudou('entrega', pls.entrega) || !!(pls.entrega && (F.entrega || {}).v !== ENT_V);
-      if (!novos.length && !anNovas.length && !plNova && !incNova && !usNova && !coaNova && !pvNova && !scNova && !semNova && !psNova && !cotaNova && !entNova && !orfaos.length && !anArqNovo) {
+      if (!novos.length && !anNovas.length && !plNova && !incNova && !usNova && !coaNova && !pvNova && !scNova && !semNova && !psNova && !jfNova && !cotaNova && !entNova && !orfaos.length && !anArqNovo) {
         if (!silencioso) { Painel.fecharModal(); toast(semPerm.length ? `<i class="fa-solid fa-folder-closed"></i> Sem permissão para ler a pasta ${esc(semPerm.join(', '))} · clique em Sincronizar de novo e permita o acesso` : `<i class="fa-solid fa-circle-check"></i> Histórico em dia · ${datas().length} relatórios`, 5000); }
         await guardarUltima(); marcarStatus(); return;
       }
@@ -760,6 +768,19 @@
           extras.push(`controle de entrega (${ms.length > 2 ? `${ms.length} meses` : ms.map(m => MESES[+m.slice(5) - 1]).join(' e ')})`); entLida = J;
         } catch (e) { erros.push(`${p.nome}: ${e.message || e}`); }
       }
+      let jfLido = null;
+      if (jfNova) {
+        progresso(`Lendo ${jfArqs.length} ${jfArqs.length === 1 ? 'arquivo' : 'arquivos'} de justificativas de alarmes`);
+        try {
+          const novasL = await Justificativas.ler(jfArqs, carregaXlsx);
+          if (!novasL.length) throw new Error('não encontrei linhas com id_alarme, inicio_alarme e justificado_em');
+          const base = Justificativas.dados() || await lerDividido('justificativas', c);
+          const JD = Justificativas.juntar(base, novasL);
+          const nd = await publicarDividido(arquivos, 'justificativas', JD, c);
+          novasF.justificativas = { sig: jfSig, v: Justificativas.VERSAO, n: jfArqs.length };
+          extras.push(`justificativas de alarmes (${JD.linhas.length.toLocaleString('pt-BR')} alarmes${nd ? `, ${nd} ${nd === 1 ? 'dia atualizado' : 'dias atualizados'}` : ''})`); jfLido = JD;
+        } catch (e) { erros.push(`Justificativas: ${e.message || e}`); }
+      }
       let psLido = null;
       if (psNova) {
         progresso(`Lendo ${psArqs.length} ${psArqs.length === 1 ? 'boletim' : 'boletins'} de pisoteio`);
@@ -837,6 +858,7 @@
       if (scLido && window.Scania) Scania.definir(scLido);
       if ((coaLido || semLido || cotaLida) && window.Semana) Semana.definir({ coa: coaLido, resumo: semLido, cotas: cotaLida });
       if (psLido && window.Pisoteio) Pisoteio.definir(psLido);
+      if (jfLido && window.Justificativas) Justificativas.definir(jfLido);
       if (cotaLida) COTAS = cotaLida;
       if (entLida) ENTREGA = entLida;
       if (virouAtual) Painel.definirAtual(ultimo.raw, ultimo.an || (anRaiz && anRaiz.data === ultimo.d ? anRaiz : (Painel.analise && Painel.analise.data === ultimo.d ? Painel.analise : null)));
@@ -853,22 +875,30 @@
   /* ---------- vigia: a planilha do pluviométrico mudou → sincroniza e publica sozinho ----------
      Só para quem atualiza o painel, com o GitHub conectado e a pasta já liberada nesta sessão
      (o navegador não deixa ler a pasta sem um clique; o primeiro Sincronizar do dia libera). */
-  let VIG_SIG = null;
+  let VIG_SIG = null, VIG_JF = null, VIG_JF_EM = 0;
   const vigiar = async () => {
     try {
       if (SYNC || !SUPORTA_PASTA || !Layout.editor() || document.visibilityState !== 'visible') return;
       const c = await cfg.get(); if (!c || !c.token) return;
       const hs = [], dir = await pastaGuardada(); if (dir) hs.push(dir); hs.push(...(await pastasExtras()));
-      const partes = [];
+      const partes = [], jf = [];
       for (const h of hs) {
         try {
           if ((await h.queryPermission({ mode: 'read' })) !== 'granted') continue;
-          for await (const [nome, e] of h.entries()) if (e.kind === 'file' && /pluvi/i.test(nome) && !nome.startsWith('~$') && !IGNORAR.test(nome)) { const f = await e.getFile(); partes.push(`${nome}|${f.lastModified}`); }
+          for await (const [nome, e] of h.entries()) {
+            if (e.kind !== 'file' || nome.startsWith('~$')) continue;
+            if (window.Justificativas && Justificativas.ehArquivo(nome)) { const f = await e.getFile(); jf.push(`${nome}|${f.lastModified}|${f.size}`); }
+            else if (/pluvi/i.test(nome) && !IGNORAR.test(nome)) { const f = await e.getFile(); partes.push(`${nome}|${f.lastModified}`); }
+          }
         } catch (e) { /* pasta indisponível agora */ }
       }
-      const sig = partes.sort().join(';'); if (!sig) return;
-      if (VIG_SIG === null) { VIG_SIG = sig; return; }
-      if (sig !== VIG_SIG) { VIG_SIG = sig; await H.sincronizar({ silencioso: true }); }
+      const sig = partes.sort().join(';'), sjf = jf.sort().join(';');
+      const pvMudou = sig && VIG_SIG !== null && sig !== VIG_SIG;
+      // justificativas: publica sozinho no máximo a cada 15 min (o arquivo muda a cada pop-up justificado)
+      const jfMudou = sjf && VIG_JF !== null && sjf !== VIG_JF && Date.now() - VIG_JF_EM >= 15 * 60e3;
+      if (VIG_SIG === null) VIG_SIG = sig;
+      if (VIG_JF === null) VIG_JF = sjf;
+      if (pvMudou || jfMudou) { VIG_SIG = sig; if (jfMudou) { VIG_JF = sjf; VIG_JF_EM = Date.now(); } await H.sincronizar({ silencioso: true }); }
     } catch (e) { /* tenta de novo no próximo minuto */ }
   };
   setInterval(vigiar, 60000);
@@ -1615,6 +1645,7 @@
     if (window.Scania) Scania.iniciar();
     if (window.Semana) Semana.iniciar();
     if (window.Pisoteio) Pisoteio.iniciar();
+    if (window.Justificativas) Justificativas.iniciar();
     Layout.aoEntrar = pg => { if (antes) antes(pg); Object.values(G).forEach(c => { try { if (pg.contains(c.canvas)) { c.resize(); c.reset(); c.update(); } } catch (e) { /* */ } }); };
     await carregarIndice();
     [TRANSP, COTAS, ENTREGA] = await Promise.all([lerDividido('transporte'), lerDividido('cotas'), lerDividido('entrega')]);
