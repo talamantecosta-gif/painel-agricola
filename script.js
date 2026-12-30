@@ -1679,7 +1679,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   Acesso.gate().then(user => {
     if (window.Layout) Layout.definirUsuario(user);
     const b = $('#btnSair'); if (b) b.title = `Sair (${user})`;
-    Promise.all([loadInitial(), loadAnalise()]).then(() => { if (ATUAL) ATUAL.analise = ANALISE; if (window.Hist) Hist.iniciar(); });
+    // allSettled: mesmo se o relatório falhar, o histórico e os botões do topo (Sincronizar, Pastas, GitHub) iniciam
+    Promise.allSettled([loadInitial(), loadAnalise()]).then(rs => { rs.forEach(r => { if (r.status === 'rejected') console.error('[painel] carga inicial:', r.reason); }); if (ATUAL) ATUAL.analise = ANALISE; if (window.Hist) Hist.iniciar(); });
   });
 }
 

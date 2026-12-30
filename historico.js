@@ -1639,27 +1639,7 @@
   /* ---------- início ---------- */
   H.iniciar = async () => {
     montarPop();
-    // gráficos do histórico também redesenham ao entrar na página
-    const antes = Layout.aoEntrar;
-    if (window.Pluvio) Pluvio.iniciar();
-    if (window.Scania) Scania.iniciar();
-    if (window.Semana) Semana.iniciar();
-    if (window.Pisoteio) Pisoteio.iniciar();
-    if (window.Justificativas) Justificativas.iniciar();
-    Layout.aoEntrar = pg => { if (antes) antes(pg); Object.values(G).forEach(c => { try { if (pg.contains(c.canvas)) { c.resize(); c.reset(); c.update(); } } catch (e) { /* */ } }); };
-    await carregarIndice();
-    [TRANSP, COTAS, ENTREGA] = await Promise.all([lerDividido('transporte'), lerDividido('cotas'), lerDividido('entrega')]);
-    atualizarTela();
-    $('#hDe')?.addEventListener('change', () => { PER.de = $('#hDe').value; if (PER.de > PER.ate) [PER.de, PER.ate] = [PER.ate, PER.de]; $$('.hist-pre button').forEach(b => b.classList.remove('is-on')); renderPeriodo(); });
-    $('#hAte')?.addEventListener('change', () => { PER.ate = $('#hAte').value; if (PER.de > PER.ate) [PER.de, PER.ate] = [PER.ate, PER.de]; $$('.hist-pre button').forEach(b => b.classList.remove('is-on')); renderPeriodo(); });
-    $('.hist-pre')?.addEventListener('click', e => {
-      const b = e.target.closest('button[data-pre]'); if (!b) return;
-      const ds = datas(), ult = ds[ds.length - 1]; if (!ult) return;
-      const p = b.dataset.pre; PER.ate = ult;
-      PER.de = p === 'mes' ? ult.slice(0, 8) + '01' : p === 'safra' ? (TRANSP && TRANSP.dias && TRANSP.dias[0] && TRANSP.dias[0].d.slice(0, 4) === ult.slice(0, 4) ? TRANSP.dias[0].d : inicioSafra(ult)) : p === 'tudo' ? ds[0] : addDias(ult, -(+p - 1));
-      $$('.hist-pre button').forEach(x => x.classList.toggle('is-on', x === b));
-      renderPeriodo();
-    });
+    // botões do topo ligados antes de qualquer leitura: se o site estiver lento ou um arquivo falhar, eles continuam funcionando
     // sincronizar: clique; configurar GitHub e trocar a pasta: botão direito (ou segurar) no mesmo ícone
     const bs = $('#btnSync');
     if (bs) {
@@ -1670,6 +1650,29 @@
       let t; bs.addEventListener('touchstart', () => { t = setTimeout(() => { if (Layout.editor()) H.configurar(); }, 650); }, { passive: true });
       bs.addEventListener('touchend', () => clearTimeout(t));
     }
+    // gráficos do histórico também redesenham ao entrar na página
+    const antes = Layout.aoEntrar;
+    if (window.Pluvio) Pluvio.iniciar();
+    if (window.Scania) Scania.iniciar();
+    if (window.Semana) Semana.iniciar();
+    if (window.Pisoteio) Pisoteio.iniciar();
+    if (window.Justificativas) Justificativas.iniciar();
+    Layout.aoEntrar = pg => { if (antes) antes(pg); Object.values(G).forEach(c => { try { if (pg.contains(c.canvas)) { c.resize(); c.reset(); c.update(); } } catch (e) { /* */ } }); };
+    try {
+      await carregarIndice();
+      [TRANSP, COTAS, ENTREGA] = await Promise.all([lerDividido('transporte'), lerDividido('cotas'), lerDividido('entrega')]);
+    } catch (e) { console.warn('[histórico] leitura inicial:', e && e.message); }
+    try { atualizarTela(); } catch (e) { console.warn('[histórico] tela:', e && e.message); }
+    $('#hDe')?.addEventListener('change', () => { PER.de = $('#hDe').value; if (PER.de > PER.ate) [PER.de, PER.ate] = [PER.ate, PER.de]; $$('.hist-pre button').forEach(b => b.classList.remove('is-on')); renderPeriodo(); });
+    $('#hAte')?.addEventListener('change', () => { PER.ate = $('#hAte').value; if (PER.de > PER.ate) [PER.de, PER.ate] = [PER.ate, PER.de]; $$('.hist-pre button').forEach(b => b.classList.remove('is-on')); renderPeriodo(); });
+    $('.hist-pre')?.addEventListener('click', e => {
+      const b = e.target.closest('button[data-pre]'); if (!b) return;
+      const ds = datas(), ult = ds[ds.length - 1]; if (!ult) return;
+      const p = b.dataset.pre; PER.ate = ult;
+      PER.de = p === 'mes' ? ult.slice(0, 8) + '01' : p === 'safra' ? (TRANSP && TRANSP.dias && TRANSP.dias[0] && TRANSP.dias[0].d.slice(0, 4) === ult.slice(0, 4) ? TRANSP.dias[0].d : inicioSafra(ult)) : p === 'tudo' ? ds[0] : addDias(ult, -(+p - 1));
+      $$('.hist-pre button').forEach(x => x.classList.toggle('is-on', x === b));
+      renderPeriodo();
+    });
     $('#histVolta')?.addEventListener('click', () => Painel.voltarAtual());
     // a publicação no GitHub só acontece quando o editor clica em Sincronizar (sem envio automático ao abrir a página)
     marcarStatus();
